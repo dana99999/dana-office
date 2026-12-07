@@ -73,7 +73,7 @@ export const FS_TOOL_DEFS = {
   make_output_dir: { name: "make_output_dir", description: "산출 폴더를 만든다. client_folder(예: '15.INYUL_여름한줄')를 주면 그 업체의 03.작업물/오피스_날짜_담당자_작업번호 폴더를, 없으면 오피스 작업 폴더를 만든다. 파일 쓰기·일러스트 저장은 이 폴더 안에서만 가능.", input_schema: { type: "object", properties: { client_folder: { type: "string" }, label: { type: "string", description: "폴더 이름 끝에 붙일 짧은 설명" } } } },
   write_text: { name: "write_text", description: "산출 폴더 안에 텍스트 파일(jsx·svg·md·json 등)을 쓴다.", input_schema: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"] } },
   copy_file: { name: "copy_file", description: "원본 파일(ai·psd·이미지 등)을 산출 폴더로 복사한다. 원본을 고치지 않고 사본으로 작업할 때.", input_schema: { type: "object", properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"] } },
-  run_illustrator: { name: "run_illustrator", description: "맥미니 Adobe Illustrator에서 ExtendScript(JSX)를 실행한다. 스크립트 앞에 OUT_DIR(산출 폴더 경로 문자열) 변수가 자동으로 붙는다. 저장은 saveAs/exportFile로 OUT_DIR 안에만. doc.save() 금지(원본 보호), 파일 삭제·system 호출 금지. 기존 라이브러리는 #include \"절대경로\"로 불러올 수 있다. 끝에 문자열을 반환식으로 두면 결과로 돌려받는다. 열었던 문서는 닫을 것.", input_schema: { type: "object", properties: { out_dir: { type: "string", description: "make_output_dir로 만든 폴더" }, script: { type: "string" }, timeout_sec: { type: "integer", description: "기본 600" } }, required: ["out_dir", "script"] } },
+  run_illustrator: { name: "run_illustrator", description: "맥미니 Adobe Illustrator에서 ExtendScript(JSX)를 실행한다. 스크립트 앞에 OUT_DIR(산출 폴더 경로 문자열) 변수가 자동으로 붙는다. 저장은 saveAs/exportFile로 OUT_DIR 안에만. doc.save() 금지(원본 보호), 파일 삭제·system 호출 금지. BridgeTalk(포토샵 호출)·$.sleep 대기 루프 금지 — 일러스트가 응답 없음으로 멈춤. 래스터 색은 일러스트 안에서 색상 오버레이+블렌드 모드로 맞출 것. 무거운 작업은 여러 번에 나눠 실행. 기존 라이브러리는 #include \"절대경로\"로 불러올 수 있다. 끝에 문자열을 반환식으로 두면 결과로 돌려받는다. 열었던 문서는 닫을 것.", input_schema: { type: "object", properties: { out_dir: { type: "string", description: "make_output_dir로 만든 폴더" }, script: { type: "string" }, timeout_sec: { type: "integer", description: "기본 300" } }, required: ["out_dir", "script"] } },
 } as const;
 export const FS_TOOL_GROUPS: Record<string, (keyof typeof FS_TOOL_DEFS)[]> = {
   read_files: ["list_dir", "read_text", "view_file"],
@@ -173,12 +173,19 @@ async function copyFile(i: Record<string, unknown>, ctx: ToolCtx) {
 
 const BANNED_JSX: [RegExp, string][] = [
   [/\.\s*remove\s*\(/, "파일·폴더 삭제(.remove) 금지"], [/\.\s*rename\s*\(/, "이름 바꾸기 금지"], [/system\s*\.\s*callSystem|app\s*\.\s*system|\.execute\s*\(/, "시스템 명령 금지"],
+  [/BridgeTalk/, "BridgeTalk(포토샵 등 다른 앱 호출) 금지 — 일러스트가 응답 없음으로 멈춘다. 래스터 색 보정은 일러스트 안에서(색상 오버레이 사각형+블렌드 모드·불투명도, 클리핑 마스크) 하거나 이미 있는 이미지를 그대로 쓸 것"],
+  [/while\s*\([^)]*\)\s*\{?[^}]{0,200}\$\.sleep/, "대기 루프($.sleep) 금지 — 일러스트가 멈춘다"],
   [/\.\s*save\s*\(\s*\)/, "doc.save() 금지 — saveAs(new File(OUT_DIR + '/이름.ai'))로"], [/app\s*\.\s*quit/, "앱 종료 금지"],
 ];
 let illoQueue: Promise<unknown> = Promise.resolve();
 async function runIllustrator(i: Record<string, unknown>, ctx: ToolCtx): Promise<string> {
   const outDir = resolvePath(String(i.out_dir)); if (!canWrite(outDir, ctx)) throw new Error("out_dir는 make_output_dir로 만든 폴더여야 함");
   const script = String(i.script || ""); for (const [re, why] of BANNED_JSX) if (re.test(script)) throw new Error(why);
+  // $.evalFile / #include 로 불러오는 산출 폴더의 jsx도 같은 규칙으로 검사(우회 방지)
+  if (/evalFile|#include/.test(script)) for (const n of fs.readdirSync(outDir).filter((x) => /\.jsx$/i.test(x))) {
+    let src = ""; try { src = fs.readFileSync(path.join(outDir, n), "utf8"); } catch { continue; }
+    for (const [re, why] of BANNED_JSX) if (re.test(src)) throw new Error(`${n}: ${why}`);
+  }
   // 쓰기 대상 경로 문자열 점검: OUT_DIR 밖 절대경로로 saveAs/exportFile/open("w") 금지
   for (const m of script.matchAll(/new\s+File\s*\(\s*["']([^"']+)["']\s*\)/g)) {
     const fp = resolvePath(m[1]); const near = script.slice(Math.max(0, (m.index || 0) - 80), (m.index || 0) + 200);
@@ -188,7 +195,7 @@ async function runIllustrator(i: Record<string, unknown>, ctx: ToolCtx): Promise
   const before = new Set(fs.readdirSync(outDir));
   const file = path.join(outDir, `_run_${Date.now()}.jsx`);
   fs.writeFileSync(file, `#target illustrator\nvar OUT_DIR = ${JSON.stringify(outDir)};\napp.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS;\n${script}\n`);
-  const timeout = Math.min(1800, Math.max(30, Number(i.timeout_sec) || 600));
+  const timeout = Math.min(1800, Math.max(30, Number(i.timeout_sec) || 300));
   const job = illoQueue.then(async () => {
     await run("/usr/bin/open", ["-a", "/Applications/Adobe Illustrator 2027/Adobe Illustrator.app"]).catch(() => {});
     await new Promise((r) => setTimeout(r, 800));
