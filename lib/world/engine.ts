@@ -103,7 +103,7 @@ export class World {
         a.moving = true;
       } else { a.moving = false; if (a.kind === "agent") { a.wait -= TICK / 1000; if (a.wait <= 0) this.decide(a); } }
     }
-    if (now - this.lastSync > 30000) { this.lastSync = now; this.syncAgents(); }
+    if (now - this.lastSync > 30000) { this.lastSync = now; this.syncAgents(); this.refreshQueues(); }
     if (now - this.lastRun > RUN_INTERVAL_MS) { this.lastRun = now; void this.runOne(); }
     if (moved || this.dirty || now - this.lastBeat > 2000) { this.lastBeat = now; this.dirty = false; this.emit({ type: "snapshot", data: this.snapshot() }); }
   }

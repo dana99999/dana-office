@@ -5,4 +5,5 @@ mine() { for p in $(pgrep -f '^next-server'); do [ "$(lsof -a -p $p -d cwd -Fn 2
 old=($(mine)); echo "[start.sh] $(date) cleanup: ${old[*]}"
 [ ${#old} -gt 0 ] && kill ${old[@]} 2>/dev/null && sleep 2
 for p in $(mine); do kill -9 $p 2>/dev/null; done
+( for i in $(seq 1 30); do sleep 2; curl -sf -o /dev/null http://127.0.0.1:3400/api/office/boot && { echo "[start.sh] world booted"; break; }; done ) &
 exec ./node_modules/.bin/next start -H 0.0.0.0 -p 3400
