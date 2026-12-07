@@ -36,19 +36,21 @@ export async function liveRun(agent: Agent, task: Task, project: Project, tools:
   const model = agent.model || "claude-opus-5-5";
   const isHaiku = /haiku-4/.test(model);
   const useSearch = tools.includes("search_web") && !isHaiku;
-  const res = await getClient().messages.create({
+  const res = await getClient().messages.stream({
     model,
-    max_tokens: 12000,
+    max_tokens: 48000,
     system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
     messages: [{ role: "user", content: user }],
     ...(isHaiku ? {} : { thinking: { type: "adaptive" as const } }),
     output_config: { ...(isHaiku ? {} : { effort: (agent.effort as "low" | "medium" | "high") || "medium" }), format: { type: "json_schema", schema: OUTPUT_SCHEMA as unknown as Record<string, unknown> } },
     ...(useSearch ? { tools: [{ type: "web_search_20260209" as const, name: "web_search" as const, max_uses: 3 }] } : {}),
-  });
+  }).finalMessage();
+  const usage = { input_tokens: res.usage.input_tokens, cached_tokens: res.usage.cache_read_input_tokens || 0, cache_write_tokens: res.usage.cache_creation_input_tokens || 0, output_tokens: res.usage.output_tokens };
+  if (res.stop_reason === "max_tokens") throw Object.assign(new Error("출력 한도에 걸려 결과가 잘렸습니다"), { usage });
   if (res.stop_reason === "refusal") throw new Error(`모델이 요청을 거절했습니다${res.stop_details && "explanation" in res.stop_details ? `: ${(res.stop_details as { explanation?: string }).explanation || ""}` : ""}`);
   const text = res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
   let out: AgentOutput;
-  try { out = JSON.parse(text) as AgentOutput; } catch { throw new Error("모델 출력이 JSON이 아닙니다"); }
+  try { out = JSON.parse(text) as AgentOutput; } catch { throw Object.assign(new Error(`모델 출력이 JSON이 아닙니다 (stop: ${res.stop_reason})`), { usage }); }
   if (!out.title || !out.body_md) throw new Error("모델 출력에 제목/본문이 없습니다");
-  return { out, usage: { input_tokens: res.usage.input_tokens, cached_tokens: res.usage.cache_read_input_tokens || 0, cache_write_tokens: res.usage.cache_creation_input_tokens || 0, output_tokens: res.usage.output_tokens } };
+  return { out, usage };
 }

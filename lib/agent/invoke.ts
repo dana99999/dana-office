@@ -49,6 +49,8 @@ export async function runQueuedTask(agentId: number, taskId: number, ctx: { pres
     else { const r = mockRun(agent, task, project); out = r.out; usage = r.usage; }
   } catch (e) {
     const msg = (e as Error).message;
+    const fu = (e as { usage?: typeof usage }).usage; // 실패해도 쓴 토큰은 비용으로 남긴다
+    if (fu) recordUsage({ agent_id: agentId, project_id: project.id, task_id: taskId, model: agent.model, mode: "live", usage: fu });
     d.prepare("UPDATE tasks SET status='blocked', updated_at=datetime('now') WHERE id = ?").run(taskId);
     alert("critical", `${agent.name} 「${task.title}」 실행 실패: ${msg}`);
     return { ok: false, reason: msg, mode: live ? "live" : "mock", cost: 0 };
