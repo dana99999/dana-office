@@ -7,6 +7,7 @@ import type { ActorSnap, WorldSnapshot } from "@/lib/world/types";
 import { SpriteView } from "./sprite-view";
 import { I, svgStr } from "./icons";
 import type { Look } from "@/lib/types";
+import { kst } from "@/lib/time";
 
 type Me = { id: number; name: string; role: string };
 interface SpeechRec { lang: string; interimResults: boolean; continuous: boolean; maxAlternatives: number; onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null; start: () => void; stop: () => void; abort: () => void; }
@@ -240,7 +241,7 @@ export function OfficeView({ me, projects }: { me: Me; projects: { id: number; n
         </div>
         {panel === "chat" ? (
           <section className="pane chatpane">
-            <div className="chat" ref={chatRef}>{msgs.map((m, i) => <div className={`m ${m.kind}`} key={m.id ?? i}><span className="who">{m.name}</span><span className="body">{m.body}</span><time>{(m.ts || "").slice(11, 16)}</time></div>)}</div>
+            <div className="chat" ref={chatRef}>{msgs.map((m, i) => <div className={`m ${m.kind}`} key={m.id ?? i}><span className="who">{m.name}</span><span className="body">{m.body}</span><time>{kst(m.ts).slice(11, 16)}</time></div>)}</div>
             <div className="chatwrap">{mention && (
               <div className="mentions" role="listbox" aria-label="직원 목록">{mention.list.map((a, i) => { const look = a.id ? looks.get(a.id) : null; const row = roster.find((r) => r.id === a.id); return (
                 <button type="button" key={a.id} role="option" aria-selected={i === mentionIdx} className={i === mentionIdx ? "on" : ""} onMouseEnter={() => setMentionIdx(i)} onMouseDown={(e) => { e.preventDefault(); pickMention(a.name); }}>

@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { kst } from "@/lib/time";
 type Summary = {
   today: number; todayLive: number; month: number; monthLive: number; creditsTotal: number; creditsRemaining: number; creditCycle: { start: string; next: string } | null; limit: { monthly_usd: number; alert_pct: number }; liveMode: boolean; outputsToday: number;
   daily: { day: string; cost: number; mode: string }[]; byAgent: { agent_id: number; name: string; role_title: string; calls: number; input_tokens: number; output_tokens: number; cost: number; live_cost: number; daily_cost_cap: number }[];
@@ -49,14 +50,14 @@ export function BillingClient() {
       <p className="muted" style={{ marginTop: 6 }}>부재·대기 AI는 항상 0회 · $0.00 — 이 행이 0이 아니면 버그로 간주합니다.</p>
       <div className="grid g3" style={{ marginTop: 14 }}>
         <div className="card"><div className="lhead">크레딧 충전 기록</div><div className="row"><input placeholder="금액 USD" value={amt} onChange={(e) => setAmt(e.target.value)} type="number" style={inp} /><input placeholder="영수증 번호" value={ref} onChange={(e) => setRef(e.target.value)} style={inp} /><button className="btn sm primary" onClick={addCredit} disabled={!amt}>기록</button></div>
-          <ul className="muted" style={{ paddingLeft: 16, marginTop: 8 }}>{d.credits.map((c) => <li key={c.id}>{c.ts.slice(0, 10)} ${c.amount_usd} {c.receipt_ref && <span className="mono">{c.receipt_ref}</span>}</li>)}{!d.credits.length && <li>Console에서 충전한 금액을 여기에 기록하면 잔여 크레딧이 계산됩니다.</li>}</ul></div>
+          <ul className="muted" style={{ paddingLeft: 16, marginTop: 8 }}>{d.credits.map((c) => <li key={c.id}>{kst(c.ts).slice(0, 10)} ${c.amount_usd} {c.receipt_ref && <span className="mono">{c.receipt_ref}</span>}</li>)}{!d.credits.length && <li>Console에서 충전한 금액을 여기에 기록하면 잔여 크레딧이 계산됩니다.</li>}</ul></div>
         <div className="card"><div className="lhead">월 지출 한도</div><div className="row"><input value={lim} onChange={(e) => setLim(e.target.value)} type="number" style={inp} aria-label="월 한도 USD" /><input value={pct} onChange={(e) => setPct(e.target.value)} type="number" style={inp} aria-label="알림 퍼센트" /><button className="btn sm primary" onClick={saveLimit}>저장</button></div><p className="muted" style={{ marginTop: 8 }}>{pct}%에서 알림, 100%에서 AI 전원 대기 전환. 프로젝트 예산은 프로젝트 화면에서.</p>
           <div className="lhead" style={{ marginTop: 10 }}>프로젝트 예산</div>{d.byProject.map((p) => <div key={p.id} className="row" style={{ justifyContent: "space-between", fontSize: 12.5 }}><span>{p.name}</span><span className="mono">${p.cost.toFixed(2)} / ${p.budget_usd}</span></div>)}</div>
-        <div className="card"><div className="lhead">알림</div>{d.alerts.length === 0 && <div className="muted">없음</div>}{d.alerts.map((a) => <div key={a.id} className="muted" style={{ marginBottom: 4 }}><span className={`chip ${a.level === "critical" ? "bad" : a.level === "warn" ? "idle" : "away"}`}>{a.level}</span> {a.body} <span className="mono">{a.ts.slice(5, 16)}</span></div>)}</div>
+        <div className="card"><div className="lhead">알림</div>{d.alerts.length === 0 && <div className="muted">없음</div>}{d.alerts.map((a) => <div key={a.id} className="muted" style={{ marginBottom: 4 }}><span className={`chip ${a.level === "critical" ? "bad" : a.level === "warn" ? "idle" : "away"}`}>{a.level}</span> {a.body} <span className="mono">{kst(a.ts).slice(5, 16)}</span></div>)}</div>
       </div>
       <div className="scroll" style={{ marginTop: 14 }}>
         <table><thead><tr><th>시각</th><th>담당자</th><th>모델</th><th>모드</th><th className="num">입력</th><th className="num">캐시</th><th className="num">출력</th><th className="num">비용</th></tr></thead>
-          <tbody>{d.recent.map((r) => <tr key={r.id}><td className="mono">{r.ts.slice(5, 16)}</td><td>{r.agent_name}</td><td className="mono">{r.model}</td><td><span className={`chip ${r.mode === "live" ? "work" : "idle"}`}>{r.mode}</span></td><td className="num">{r.input_tokens.toLocaleString()}</td><td className="num">{r.cached_tokens.toLocaleString()}</td><td className="num">{r.output_tokens.toLocaleString()}</td><td className="num">${r.cost_usd.toFixed(4)}</td></tr>)}{!d.recent.length && <tr><td colSpan={8} className="muted">아직 호출 기록이 없습니다.</td></tr>}</tbody></table>
+          <tbody>{d.recent.map((r) => <tr key={r.id}><td className="mono">{kst(r.ts).slice(5, 16)}</td><td>{r.agent_name}</td><td className="mono">{r.model}</td><td><span className={`chip ${r.mode === "live" ? "work" : "idle"}`}>{r.mode}</span></td><td className="num">{r.input_tokens.toLocaleString()}</td><td className="num">{r.cached_tokens.toLocaleString()}</td><td className="num">{r.output_tokens.toLocaleString()}</td><td className="num">${r.cost_usd.toFixed(4)}</td></tr>)}{!d.recent.length && <tr><td colSpan={8} className="muted">아직 호출 기록이 없습니다.</td></tr>}</tbody></table>
       </div>
     </div>
   );
