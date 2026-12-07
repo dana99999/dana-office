@@ -15,7 +15,7 @@ export interface WorldPort { say(kind: "agent" | "human" | "system", id: number,
 export const PM_SLUG = "mugyeol";
 const BROADCAST_RE = /^\s*@(전체|모두|팀|all|team)\b/i;
 // 멘션 없이 말해도 업무로 보는 표현 (잡담 비용 0을 지키려고 명령·필요·문제 해결 표현만)
-const TASK_HINT = /(해\s?줘|해\s?주세요|해\s?주라|해\s?봐|부탁(해|드려|합니다)|만들어|작성해|준비해|정리해|기획해|제작해|조사해|분석해|검토해|설계해|뽑아|잡아|짜\s?줘|짜\s?봐|올려\s?줘|시작해|진행해|착수|해결해|해결\s?좀|고쳐|살려|수습해|디[벨베]롭해|개선해|손\s?봐|챙겨|확인해|점검해|살펴|봐\s?줘|알아봐|찾아\s?(줘|봐|와)|바꿔|수정해|다시\s?해|짜야|해야\s?(돼|되|해|함|됨|할)|만들어야|필요해|필요함|해\s?줄래|해\s?볼래|어떻게\s?(하|해|할)|방법\s?(좀|있)|하자\b)/;
+const TASK_HINT = /(보고해|해서\s?보고|올려\s?(줘|봐)|해\s?와|만들어\s?와|해\s?줘|해\s?주세요|해\s?주라|해\s?봐|부탁(해|드려|합니다)|만들어|작성해|준비해|정리해|기획해|제작해|조사해|분석해|검토해|설계해|뽑아|잡아|짜\s?줘|짜\s?봐|올려\s?줘|시작해|진행해|착수|해결해|해결\s?좀|고쳐|살려|수습해|디[벨베]롭해|개선해|손\s?봐|챙겨|확인해|점검해|살펴|봐\s?줘|알아봐|찾아\s?(줘|봐|와)|바꿔|수정해|다시\s?해|짜야|해야\s?(돼|되|해|함|됨|할)|만들어야|필요해|필요함|해\s?줄래|해\s?볼래|어떻게\s?(하|해|할)|방법\s?(좀|있)|하자\b)/;
 /** 담당자를 직접 불렀을 때만 쓰는 느슨한 판정 — 문장 끝 "~해." "~해라" "~하세요" 같은 명령형 */
 const SOFT_HINT = /(해|해라|하세요|해요|하자|해봐|해줘|줘|줘요|줄래|할래|돼\?|될까\??|어때\??|가능\??|가능해\??|있어\??)\s*[.!?~ㅠㅜ]*\s*$/;
 const SMALLTALK = /^\s*(안녕|하이|ㅎㅇ|hi|hello|고마워|고맙|감사|수고|ㅋ+|ㅎ+|굿|좋아|좋네|오케이|ok|ㅇㅋ|넵|네|응|그래)[\s.!~ㅋㅎ]*$/i;
@@ -25,6 +25,8 @@ const PROBLEM_RE = /(안\s?되|안\s?돼|안\s?나와|못\s?하|못\s?나|막혀
 export function isBroadcast(body: string): boolean {
   if (BROADCAST_RE.test(body)) return true;
   if (/@[^\s@]+/.test(body)) return false;
+  if (isStatusQuestion(body)) return false;
+  if (body.trim().length >= 8 && isIdeation(body)) return true;
   return body.trim().length >= 8 && TASK_HINT.test(body); // 업무 표현이 없으면 잡담으로 본다 (비용 0)
 }
 /** 업무 지시로 읽히는 문장인가 */
@@ -38,10 +40,10 @@ export function looksLikeMentionTask(body: string, pm = false): boolean {
 }
 export function isProblem(body: string): boolean { return PROBLEM_RE.test(body); }
 /** 새 컨셉·아이디어·시안을 여러 개 원하는가 → 리서치 → 컨셉 → 컨셉별 시안 파이프라인 */
-const IDEA_RE = /(컨셉|콘셉트|아이디어|방향|시안).{0,12}(여러|몇\s?개|[2-9]\s?개|[2-9]\s?안|다양|새로|참신|많이)|(참신|새로운|다른|색다른).{0,8}(컨셉|콘셉트|아이디어|방향|시안)|시안\s?작업|시안까지/;
+const IDEA_RE = /(컨셉|콘셉트|아이디어|방향|시안).{0,12}(여러|몇\s?개|[2-9]\s?개|[2-9]\s?안|다양|새로|참신|많이)|(참신|새로운|새\s|다른|색다른).{0,8}(컨셉|콘셉트|아이디어|방향|시안)|시안\s?작업|시안까지/;
 export function isIdeation(body: string): boolean { return IDEA_RE.test(body); }
 /** 일 시키는 말이 아니라 진행 상황을 묻거나 따지는 말 */
-const STATUS_RE = /(안\s?올라|없는데|안\s?보여|안\s?보이|어디\s?(있|에|야)|언제|왜\s?(안|아직)|됐어\?|됐냐|올렸다며|올렸다고|말했잖|했잖아|진행\s?상황|어떻게\s?(돼|되고)|뭐\s?하고|하고\s?있(어|니|냐)|일\s?하고|끝났(어|냐|니)|다\s?됐)/;
+const STATUS_RE = /(돼\s?가|되어\s?가|진행\s?중(이|인|이야|이냐|이니|\?)|얼마나|아직이야|아직\?|안\s?올라|없는데|안\s?보여|안\s?보이|어디\s?(있|에|야)|언제|왜\s?(안|아직)|됐어\?|됐냐|올렸다며|올렸다고|말했잖|했잖아|진행\s?상황|어떻게\s?(돼|되고)|뭐\s?하고|하고\s?있(어|니|냐)|일\s?하고|끝났(어|냐|니)|다\s?됐)/;
 export function isStatusQuestion(body: string): boolean { return STATUS_RE.test(body.replace(/@[^\s@]+/g, " ")); }
 export function stripBroadcast(body: string) { return body.replace(BROADCAST_RE, "").trim(); }
 
@@ -344,8 +346,8 @@ export function statusReply(agentId: number | null): string {
     if (!mine.length) return "지금 맡은 작업은 없어요. 필요한 걸 말씀해 주시면 바로 시작할게요.";
     return `제 작업 상태입니다.\n${mine.map(line).join("\n")}`;
   }
-  if (!open.length) return "진행 중인 지시는 없습니다. 승인 큐에 올라간 것만 확인해 주시면 돼요.";
-  return open.slice(0, 3).map((dir) => {
+  if (!open.length) return "지금 진행 중인 지시는 없습니다. 끝난 건 승인 큐에 올라가 있어요.";
+  return `지금 ${open.length}건 진행 중입니다.\n\n` + open.slice(0, 3).map((dir) => {
     const ids = JSON.parse(dir.member_task_ids) as number[];
     const rows = ids.map((id) => d.prepare("SELECT t.id, t.title, t.status, a.name FROM tasks t JOIN agents a ON a.id = t.assignee_agent_id WHERE t.id = ?").get(id) as { id: number; title: string; status: string; name: string }).filter(Boolean);
     return `「${shortTitle(dir.body)}」 ${dir.status === "summarizing" ? "— 제가 종합 중" : ""}\n${rows.map(line).join("\n")}`;

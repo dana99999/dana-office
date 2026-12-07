@@ -155,6 +155,13 @@ export class World {
   /** 사람 발화 처리 — @멘션이면 호출·응답(저장 문장, LLM 없음) */
   humanSay(u: User, body: string) {
     this.say("human", u.id, u.display_name, body);
+    // "어떻게 돼가?" "안 올라왔는데?" 같은 말은 새 지시가 아니라 대화 — 멘션이 없으면 PM이 진행 상황으로 답한다
+    if (!/@[^\s@]+/.test(body) && isStatusQuestion(body)) {
+      const pm = [...this.actors.values()].find((x) => x.kind === "agent" && x.name === "PM");
+      const pmRow = db().prepare("SELECT id, name FROM agents WHERE slug = ?").get(PM_SLUG) as { id: number; name: string } | undefined;
+      if (pmRow) setTimeout(() => this.say("agent", pmRow.id, pm?.name || pmRow.name, `${callName(u)}, ${statusReply(null)}`), 700);
+      return;
+    }
     if (isBroadcast(body)) { try { if (startDirective(this, u, body)) return; } catch (e) { console.error("directive start failed", e); } }
     const named = (body.match(/@([^\s@]+)/g) || []).map((t) => t.slice(1).replace(/[,.!?~:;)」』]+$/, ""));
     const hits = named.map((n) => [...this.actors.values()].find((x) => x.kind === "agent" && x.name === n)).filter((a): a is Actor => !!a);
