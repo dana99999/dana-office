@@ -1,5 +1,6 @@
 import { db } from "../db";
 import type { Agent, Look, PresenceState, User } from "../types";
+import { callName } from "../types";
 import { ENTRANCE, findPath, pick, WANDER, type Tile, TS } from "./map";
 import type { ActorSnap, WorldEvent, WorldSnapshot } from "./types";
 import { runQueuedTask } from "../agent/invoke";
@@ -164,15 +165,15 @@ export class World {
       try { if (startDirective(this, u, body.replace(/@[^\s@]+/g, " ").replace(/\s+/g, " ").trim(), { only: hits.map((a) => a.id) })) return; } catch (e) { console.error("mention task failed", e); }
     }
     for (const a of hits) {
-      if (!a.present) { a.manual = "in"; this.persist(a); a.wait = 0; setTimeout(() => this.say("agent", a.id, a.name, `${u.display_name}님, 부르셔서 출근합니다. 자리에 앉으면 시작할게요.`), 800); }
+      if (!a.present) { a.manual = "in"; this.persist(a); a.wait = 0; setTimeout(() => this.say("agent", a.id, a.name, `${callName(u)}, 부르셔서 출근합니다. 자리에 앉으면 시작할게요.`), 800); }
       else if (a.queue > 0) setTimeout(() => this.say("agent", a.id, a.name, `지금 배정된 작업을 처리 중입니다. 곧 승인 큐에 올라가요.`), 700);
       else setTimeout(() => this.say("agent", a.id, a.name, pmIds.has(a.id) ? `네, 듣고 있어요. 하실 일이나 막힌 상황을 그대로 말씀해 주시면 제가 담당자 편성해서 진행할게요.` : `네, 대기 중이에요. 필요한 걸 편하게 말씀해 주세요. 바로 시작할게요.`), 700);
     }
   }
   /** 조용히 출근시키기 (시스템 메시지 없음) — 전체 지시 흐름용 */
   summon(agentId: number) { const a = this.actors.get(this.key("agent", agentId)); if (!a || a.present) return; a.manual = "in"; this.persist(a); a.wait = 0; this.dirty = true; }
-  callAgent(agentId: number, byName: string) { const a = this.actors.get(this.key("agent", agentId)); if (!a) return false; a.manual = "in"; this.persist(a); a.wait = 0; this.say("system", 0, "PM", `${byName}님이 ${a.name}을(를) 호출했습니다.`); return true; }
-  dismissAgent(agentId: number, byName: string) { const a = this.actors.get(this.key("agent", agentId)); if (!a) return false; a.manual = "out"; this.persist(a); a.wait = 0; this.say("system", 0, "PM", `${byName}님이 ${a.name}을(를) 내보냈습니다. 진행 중 작업은 저장됩니다.`); return true; }
+  callAgent(agentId: number, byName: string) { const a = this.actors.get(this.key("agent", agentId)); if (!a) return false; a.manual = "in"; this.persist(a); a.wait = 0; this.say("system", 0, "PM", `${byName === "대표님" || /님$/.test(byName) ? byName : byName + "님"}이 ${a.name}을(를) 호출했습니다.`); return true; }
+  dismissAgent(agentId: number, byName: string) { const a = this.actors.get(this.key("agent", agentId)); if (!a) return false; a.manual = "out"; this.persist(a); a.wait = 0; this.say("system", 0, "PM", `${byName === "대표님" || /님$/.test(byName) ? byName : byName + "님"}이 ${a.name}을(를) 내보냈습니다. 진행 중 작업은 저장됩니다.`); return true; }
   clearManual(agentId: number) { const a = this.actors.get(this.key("agent", agentId)); if (a) { a.manual = ""; this.persist(a); a.wait = 0; } }
   notifyTasksChanged() { this.refreshQueues(); this.dirty = true; for (const a of this.actors.values()) if (a.kind === "agent") a.wait = Math.min(a.wait, 1); }
   stop() { if (this.timer) clearInterval(this.timer); }

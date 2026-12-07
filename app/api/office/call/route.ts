@@ -7,6 +7,6 @@ export async function POST(req: Request) {
   const { agentId, action } = (await req.json().catch(() => ({}))) as { agentId?: number; action?: "call" | "dismiss" | "auto" };
   if (!agentId) return NextResponse.json({ error: "agentId" }, { status: 400 });
   const w = getWorld();
-  if (action === "dismiss") w.dismissAgent(agentId, s.name); else if (action === "auto") w.clearManual(agentId); else w.callAgent(agentId, s.name);
+  const nm = s.role === "ceo" ? "대표님" : s.name; if (action === "dismiss") w.dismissAgent(agentId, nm); else if (action === "auto") w.clearManual(agentId); else w.callAgent(agentId, nm);
   return NextResponse.json({ ok: true, roster: w.roster() });
 }

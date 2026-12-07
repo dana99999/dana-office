@@ -5,6 +5,7 @@
  */
 import { db } from "../db";
 import type { Agent, Artifact, Project, Task, User } from "../types";
+import { callName } from "../types";
 import { findContext, type FoundContext } from "./context";
 
 export interface DirectiveRow { id: number; source: string; client: string; body: string; requester_id: number | null; requester_name: string; project_id: number; member_task_ids: string; summary_task_id: number | null; summary_artifact_id: number | null; status: "open" | "summarizing" | "archived"; created_at: string; archived_at: string | null; }
@@ -65,7 +66,7 @@ const ROLE: Record<string, { claim: (d: string) => string; suffix: string; brief
 /** 막힌 건을 풀 때의 역할 (진단 → 돌파 방향 → 적용 스펙) */
 const RESCUE: Record<string, { claim: string; suffix: string; brief: (d: string) => string }> = {
   sora: { claim: "지금까지 시안 이력부터 보고 왜 계속 반려되는지 원인을 짚겠습니다. 버릴 것·지킬 것 정리하고 돌파 방향 잡을게요.", suffix: "막힌 원인 진단 · 돌파 방향", brief: (d) => `대표 원문: 「${d}」\n\n이 건은 여러 차례 시안이 반려되며 진행이 막혀 있다. 아래 [맥락]의 차수별 이력과 대표 피드백을 끝까지 읽고 다음을 만들 것.\n1) 반려가 반복된 원인 진단 3가지 — 차수·피드백 원문을 근거로 인용\n2) 대표가 이미 확정한 것(유지 필수)과 다시 꺼내면 안 되는 방향 목록\n3) 돌파 방향 2안 + 추천 1안: 앞면 구도·색(CMYK 값)·서체(크기 pt)·그라데이션 처리·면별(앞/옆/뒤/윗면) 구성까지 디자이너가 바로 그릴 수 있는 수준으로\n4) 대표에게 확인받아야 할 결정 1~2개\n일반론·무드 형용사만 나열하면 실패. 이미 반려된 방향을 이름만 바꿔 다시 내지 말 것.` },
-  dodam: { claim: "추천 방향이 나오면 칼선 면 기준으로 실제 배치 스펙까지 내리겠습니다. 바로 그릴 수 있게요.", suffix: "칼선 기준 적용 스펙", brief: (d) => `대표 원문: 「${d}」\n\n[맥락]의 실치수·칼선·표시사항 규정·최근 차수 결과를 근거로, 막힌 이 건을 다음 시안 1장으로 끝낼 수 있는 실행 스펙을 만들 것.\n- 면별(앞·왼옆·오른옆·뒤·윗면) 요소 배치, 크기(mm), 서체·pt, 색(CMYK)\n- 스틱 등 이미 전달된 결과물과 한 세트로 보이게 하는 연결 규칙\n- 직전 차수 대비 무엇을 바꾸는지 비교표\n- 제작 순서 체크리스트(검수 포인트 포함)\n이미 반려된 방향(맥락의 피드백·금지 사항)은 쓰지 말 것.` },
+  dodam: { claim: "작업 폴더 실제 파일부터 열어 보고, 칼선 위에 다음 시안을 일러스트 파일로 바로 뽑겠습니다.", suffix: "칼선 위 실제 시안 (ai)", brief: (d) => `대표 원문: 「${d}」\n\n[맥락]의 업체 폴더(03.작업물)에서 최근 차수 결과물과 칼선·작업 ai, 기존 생성 스크립트(JSX)를 직접 열어 보고(list_dir·view_file·read_text) 시작할 것. 기록만 보고 추측하지 말 것.\n1) 최근 3개 차수를 실제로 보고 무엇이 왜 어색한지 짧게 진단\n2) 대표가 확정한 것(스틱과 한 세트·그라데이션·현재 서체·마루부리 제품명 등 맥락의 확정 사항)을 지키는 다음 시안 1안을 칼선 위에 실제로 제작: make_output_dir(업체 폴더) → 칼선 ai 사본 → run_illustrator로 그래픽·글자 배치 → ai + pdf + 앞면 png 저장\n3) 저장한 결과를 view_file로 다시 보며 '낯선 사람 눈' 검수(무엇으로 읽히나·스틱과 세트로 보이나·글자 크기 규정) 후 고칠 것 있으면 고치기\n4) body_md: 진단, 이번 안의 설계 근거, 면별 스펙(mm·pt·CMYK), 만든 파일 경로, 자체 검수 결과, 대표 확인이 필요한 것\n이미 반려된 방향(맥락의 피드백·금지 사항)은 쓰지 말 것.` },
   naru: { claim: "같은 카테고리 실제 출시 제품 중 완성도 높은 사례를 근거로 붙이겠습니다. 막힌 지점에 바로 쓸 규칙까지요.", suffix: "근거 레퍼런스 · 적용 규칙", brief: (d) => `대표 원문: 「${d}」\n\n[맥락]을 읽고 이 건이 막힌 지점(반복 반려 사유)에 직접 답이 되는 실제 출시 제품 레퍼런스 5개를 찾을 것: 브랜드·제품명·어떤 점이 완성도를 만드는지·이 건에 옮길 규칙. 출처 링크 필수, 확인 안 된 정보는 '추정'. 이미 써 본 레퍼런스(맥락에 나온 것)는 제외하거나 왜 다시 보는지 밝힐 것. 마지막에 이 건에 적용할 규칙 3줄.` },
 };
 
@@ -141,8 +142,8 @@ export function startDirective(w: WorldPort, u: User, body: string, opts: { sour
   if (opts.source && opts.source !== "office") w.say("system", 0, "PM", `${opts.source}에서 넘어온 지시: 「${short}」`);
   const ctxLine = found && found.key !== "archive" ? `「${found.title}」 건으로 파악했고, 지금까지 이력·피드백 기록을 담당자들에게 같이 넘겼습니다.` : found ? "관련 아카이브 기록을 같이 넘겼습니다." : "관련 기록은 못 찾아서 말씀하신 내용만으로 진행합니다. (#광고주명을 붙여 주시면 이력까지 붙여요)";
   const pmLine = rescue
-    ? `${u.display_name}님, 진행이 막힌 상황으로 이해했습니다. ${ctxLine} 순서는 ① 반려가 반복된 원인 진단 ② 돌파 방향 + 추천안 ③ 바로 그릴 수 있는 적용 스펙입니다. 참여: ${names}. 다 들어오면 제가 종합해 결정할 것과 다음 액션까지 정리해 올리겠습니다.`
-    : `${u.display_name}님 지시 접수했습니다. 「${short}」 — ${found ? ctxLine + " " : ""}${solo ? `${names} 단독 진행, 끝나면 바로 승인 큐에 올라갑니다.` : `참여: ${names}. 산출물이 모두 들어오면 제가 종합해서 아카이브합니다.`}`;
+    ? `${callName(u)}, 진행이 막힌 상황으로 이해했습니다. ${ctxLine} 순서는 ① 반려가 반복된 원인 진단 ② 돌파 방향 + 추천안 ③ 바로 그릴 수 있는 적용 스펙입니다. 참여: ${names}. 다 들어오면 제가 종합해 결정할 것과 다음 액션까지 정리해 올리겠습니다.`
+    : `${callName(u)} 지시 접수했습니다. 「${short}」 — ${found ? ctxLine + " " : ""}${solo ? `${names} 단독 진행, 끝나면 바로 승인 큐에 올라갑니다.` : `참여: ${names}. 산출물이 모두 들어오면 제가 종합해서 아카이브합니다.`}`;
   setTimeout(() => w.say("agent", pm.id, pm.name, pmLine), 700);
   team.forEach((a, i) => setTimeout(() => { w.summon(a.id); w.say("agent", a.id, a.name, (rescue ? RESCUE[a.slug]?.claim : undefined) || ROLE[a.slug]?.claim(clean) || `${a.role_title} 몫은 제가 맡겠습니다.`); }, 1800 + i * 1300));
   setTimeout(() => w.notifyTasksChanged(), 1800 + team.length * 1300);
@@ -180,7 +181,7 @@ export function onTaskFinished(w: WorldPort, taskId: number, artifactId?: number
       const art = d.prepare("SELECT * FROM artifacts WHERE task_id = ? ORDER BY id DESC LIMIT 1").get(t.id) as Artifact | undefined;
       return `### ${a?.name || "?"} · ${art?.title || t.title} [${t.status}]\n${art ? art.body_md : `(산출물 없음 — 작업 상태 ${t.status})`}`;
     });
-    const brief = `지시: ${dir.body}\n지시자: ${dir.requester_name}\n참여: ${tasks.map((t) => (d.prepare("SELECT name FROM agents WHERE id = ?").get(t.assignee_agent_id) as { name: string } | undefined)?.name).filter(Boolean).join(", ")}\n\n담당자별 산출물을 아래에 붙였다. 이를 종합해 (1) 지시 요약 (2) 담당자별 핵심 결론 (3) 산출물 간 충돌·공백 (4) 다음 액션 순으로 정리한 아카이브 문서를 만들 것.\n\n${secs.join("\n\n")}`.slice(0, 60000);
+    const brief = `지시: ${dir.body}\n지시자: ${dir.requester_id === 1 || dir.requester_name === "김효태" ? "대표님" : dir.requester_name}\n참여: ${tasks.map((t) => (d.prepare("SELECT name FROM agents WHERE id = ?").get(t.assignee_agent_id) as { name: string } | undefined)?.name).filter(Boolean).join(", ")}\n\n담당자별 산출물을 아래에 붙였다. 이를 종합해 (1) 지시 요약 (2) 담당자별 핵심 결론 (3) 산출물 간 충돌·공백 (4) 다음 액션 순으로 정리한 아카이브 문서를 만들 것.\n\n${secs.join("\n\n")}`.slice(0, 60000);
     const r = d.prepare("INSERT INTO tasks (project_id, title, brief, requester_id, assignee_agent_id, priority) VALUES (?,?,?,?,?,1)").run(dir.project_id, `[종합] ${shortTitle(dir.body)}`.slice(0, 120), brief, dir.requester_id, pm.id);
     d.prepare("UPDATE directives SET status='summarizing', summary_task_id=? WHERE id = ?").run(Number(r.lastInsertRowid), dir.id);
     w.summon(pm.id);

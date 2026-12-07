@@ -29,3 +29,6 @@ export interface ImageRequest { id: number; task_id: number; artifact_id: number
 export interface Message { id: number; ts: string; channel: string; channel_key: string; sender_kind: "human" | "agent" | "system"; sender_id: number; sender_name: string; body: string; }
 export interface LedgerRow { id: number; ts: string; agent_id: number; project_id: number | null; task_id: number | null; model: string; mode: "mock" | "live"; input_tokens: number; cached_tokens: number; output_tokens: number; cost_usd: number; }
 export interface Feature { key: string; enabled: number; config_json: string; label: string; }
+
+/** 채팅·산출물에서 사람을 부르는 말 — 대표는 이름 대신 항상 「대표님」 */
+export function callName(u: { role?: string; display_name: string }): string { return u.role === "ceo" ? "대표님" : `${u.display_name}님`; }
