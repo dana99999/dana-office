@@ -5,7 +5,7 @@ import { listDirectives, knownClients } from "@/lib/world/directive";
 import { ClientTag, DeleteDirective } from "./client-tag";
 export const dynamic = "force-dynamic";
 const ST: Record<string, [string, string]> = { open: ["idle", "진행 중"], summarizing: ["move", "PM 종합 중"], archived: ["work", "아카이브 완료"] };
-const TS: Record<string, string> = { queued: "대기", doing: "작업 중", review: "검토 대기", approved: "승인", rejected: "반려", blocked: "보류" };
+const TS: Record<string, string> = { queued: "대기", doing: "작업 중", review: "검토 대기", approved: "승인", rejected: "반려", blocked: "보류", part: "종합에 포함" };
 export default async function Archive({ searchParams }: { searchParams: Promise<{ client?: string }> }) {
   const s = await getSession(); if (!s) redirect("/login");
   const { client } = await searchParams; const filter = client === undefined ? undefined : client; // "" = 미지정

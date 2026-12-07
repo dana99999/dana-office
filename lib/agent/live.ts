@@ -5,14 +5,25 @@ import { OUTPUT_SCHEMA, type AgentOutput } from "./schema";
 import { toolById } from "./tools";
 import { CLIENT_ROOT, FS_TOOL_DEFS, FS_TOOL_GROUPS, runFsTool, type ToolCtx } from "./fs-tools";
 
-/** 오래된 이미지 결과는 텍스트로 바꿔 입력 토큰을 아낀다 (최근 keep장만 유지) */
-function pruneImages(msgs: Anthropic.Messages.MessageParam[], keep: number) {
+/** 이미지가 많이 쌓이면 한 번에 정리한다(최근 keep장만 남김). 매 턴 조금씩 지우면 앞부분이 바뀌어 캐시가 깨지므로 묶어서 */
+function pruneImages(msgs: Anthropic.Messages.MessageParam[], limit: number, keep: number) {
+  let total = 0;
+  for (const m of msgs) if (typeof m.content !== "string") for (const b of m.content) if (b.type === "tool_result" && Array.isArray(b.content)) total += b.content.filter((x) => x.type === "image").length;
+  if (total <= limit) return;
   let seen = 0;
   for (let i = msgs.length - 1; i >= 0; i--) {
     const c = msgs[i].content; if (typeof c === "string") continue;
     for (const b of c) { if (b.type !== "tool_result" || !Array.isArray(b.content)) continue;
       b.content = b.content.map((x) => { if (x.type !== "image") return x; seen++; return seen > keep ? { type: "text" as const, text: "[앞서 본 이미지 — 생략]" } : x; }); }
   }
+}
+/** 대화 끝에 캐시 지점을 하나 두어, 다음 턴은 그 앞까지 캐시로 읽게 한다 */
+function markCache(msgs: Anthropic.Messages.MessageParam[]) {
+  for (const m of msgs) if (typeof m.content !== "string") for (const b of m.content) delete (b as { cache_control?: unknown }).cache_control;
+  const last = msgs[msgs.length - 1];
+  if (typeof last.content === "string") last.content = [{ type: "text", text: last.content }];
+  const blk = last.content[last.content.length - 1] as { cache_control?: unknown };
+  blk.cache_control = { type: "ephemeral" };
 }
 
 let client: Anthropic | null = null;
@@ -60,7 +71,7 @@ export async function liveRun(agent: Agent, task: Task, project: Project, tools:
   const MAX_TURNS = fsNames.length ? 60 : 8;
   let res!: Anthropic.Messages.Message;
   for (let turn = 0; turn < MAX_TURNS; turn++) {
-    pruneImages(messages, 10);
+    pruneImages(messages, 18, 6); markCache(messages);
     res = await getClient().messages.stream({
       model,
       max_tokens: 48000,

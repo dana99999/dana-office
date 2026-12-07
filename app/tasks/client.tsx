@@ -7,7 +7,7 @@ type A = { id: number; name: string; role: string }; type P = { id: number; name
 /** 열 순서: 내가 봐야 할 것(검토) → 돌아가는 것(진행) → 끝난 것(완료). 드롭하면 해당 상태로 바뀐다 */
 const COLS: { key: string; title: string; sub: string; sts: string[]; drop: string }[] = [
   { key: "review", title: "검토", sub: "산출물 승인 대기", sts: ["review"], drop: "review" },
-  { key: "doing", title: "진행", sub: "큐 · 작업 중 · 보류", sts: ["queued", "doing", "blocked"], drop: "queued" },
+  { key: "doing", title: "진행", sub: "큐 · 작업 중 · 보류 · PM 종합 대기", sts: ["queued", "doing", "blocked", "part"], drop: "queued" },
   { key: "done", title: "완료", sub: "승인 · 반려", sts: ["approved", "rejected"], drop: "approved" },
 ];
 export function TasksClient({ tasks, projects, agents }: { tasks: TaskRow[]; projects: P[]; agents: A[] }) {
@@ -31,7 +31,7 @@ export function TasksClient({ tasks, projects, agents }: { tasks: TaskRow[]; pro
                 {t.brief && <div className="muted" style={{ marginTop: 4, whiteSpace: "pre-wrap", maxHeight: 60, overflow: "hidden" }}>{t.brief}</div>}
                 <div className="row" style={{ marginTop: 6 }}>
                   {t.status === "review" && t.artifact_id && <Link className="btn sm primary" href={`/artifacts/${t.artifact_id}`}>검토</Link>}
-                  {t.status === "approved" && t.artifact_id && <Link className="btn sm" href={`/artifacts/${t.artifact_id}`}>보기</Link>}
+                  {(t.status === "approved" || t.status === "part") && t.artifact_id && <Link className="btn sm" href={`/artifacts/${t.artifact_id}`}>보기</Link>}
                   {(t.status === "blocked" || t.status === "rejected") && <button className="btn sm" onClick={() => patch(t.id, { status: "queued" })}>다시 큐로</button>}
                   {t.status === "queued" && <select className="btn sm" value={t.assignee_agent_id || ""} onChange={(e) => patch(t.id, { agentId: e.target.value ? Number(e.target.value) : null })}><option value="">담당 지정…</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
                   <select className="tmove" value="" aria-label="다른 열로 이동" onChange={(e) => { const to = e.target.value; if (!to) return; if (to === "review" && !t.artifact_id) { alert("산출물이 없는 작업은 검토로 옮길 수 없습니다."); return; } patch(t.id, { status: to }); }}>
@@ -56,4 +56,4 @@ export function TasksClient({ tasks, projects, agents }: { tasks: TaskRow[]; pro
     </div>
   );
 }
-function label(s: string) { return ({ queued: "큐", doing: "진행", review: "검토", approved: "승인", rejected: "반려", blocked: "보류" } as Record<string, string>)[s] || s; }
+function label(s: string) { return ({ queued: "큐", doing: "진행", review: "검토", approved: "승인", rejected: "반려", blocked: "보류", part: "종합에 포함" } as Record<string, string>)[s] || s; }

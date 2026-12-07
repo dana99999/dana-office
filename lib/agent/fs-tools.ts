@@ -177,6 +177,7 @@ async function runIllustrator(i: Record<string, unknown>, ctx: ToolCtx): Promise
   });
   illoQueue = job.catch(() => {});
   let res = ""; try { res = await job; } catch (e) { const err = e as { stderr?: string; message: string }; res = `실행 오류: ${(err.stderr || err.message).slice(0, 2000)}`; }
+  fs.rmSync(file, { force: true }); // 실행용 임시 스크립트는 남기지 않는다
   const made = fs.readdirSync(outDir).filter((n) => !before.has(n) && !n.startsWith("_run_")).map((n) => path.join(outDir, n));
   for (const f of made) if (!ctx.files.includes(f)) ctx.files.push(f);
   return `${res || "(반환값 없음)"}\n새로 생긴 파일: ${made.length ? made.map((f) => path.basename(f)).join(", ") : "없음"}`;

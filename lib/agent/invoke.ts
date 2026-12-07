@@ -9,6 +9,7 @@ import { mockRun } from "./mock";
 import { liveRun } from "./live";
 import { createImageRequest } from "../image/genspark";
 import type { AgentOutput } from "./schema";
+import { isDirectivePart } from "../world/directive";
 
 export interface GateInput { agentActive: boolean; presenceState: PresenceState | "online"; taskStatus: string; taskAssignee: number | null; agentId: number; projectStatus: string; aiAllowed: boolean; limits: LimitInputs; }
 export function gate(i: GateInput): { ok: true } | { ok: false; reason: string } {
@@ -62,7 +63,10 @@ export async function runQueuedTask(agentId: number, taskId: number, ctx: { pres
   if (out.image_request && tools.includes("request_image") && imgFeature?.enabled) {
     await createImageRequest({ task_id: taskId, artifact_id: artifactId, agent_id: agentId, prompt: out.image_request.prompt, style: out.image_request.style, size: out.image_request.size });
   }
-  d.prepare("UPDATE tasks SET status='review', updated_at=datetime('now') WHERE id = ?").run(taskId);
+  // 여러 담당자가 함께 하는 지시의 개별 산출물은 승인 큐에 따로 올리지 않는다 — PM 종합 하나만 올라감
+  const part = isDirectivePart(taskId);
+  if (part) d.prepare("UPDATE artifacts SET status='part' WHERE id = ?").run(artifactId);
+  d.prepare(`UPDATE tasks SET status='${part ? "part" : "review"}', updated_at=datetime('now') WHERE id = ?`).run(taskId);
   d.prepare("INSERT INTO office_events (actor_kind, actor_id, type, payload_json) VALUES ('agent',?,?,?)").run(agentId, "task_done", JSON.stringify({ taskId, artifactId, cost }));
   if (live) checkAlerts();
   return { ok: true, message: out.message, title: out.title, artifactId, mode: live ? "live" : "mock", cost };

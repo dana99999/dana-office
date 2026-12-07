@@ -54,7 +54,7 @@ const MAX_MEMBERS = 4;
 /** 역할 선언 문장 + 작업 제목 접미 (템플릿, 비용 0) */
 const ROLE: Record<string, { claim: (d: string) => string; suffix: string; brief: (d: string) => string }> = {
   sora: { claim: () => "컨셉 방향은 제가 잡겠습니다. 키워드·컬러·레퍼런스 유형으로 3안 정리해 올릴게요.", suffix: "컨셉 방향", brief: (d) => `전체 지시 「${d}」에 대한 아트 디렉션. 방향 3안, 각 안마다 키워드 3개·컬러·레퍼런스 유형. 추천안 1개 명시.` },
-  dodam: { claim: () => "레이아웃과 이미지 프롬프트는 제가 맡습니다. 섹션 구조·카피 배치·젠스파크 요청까지 준비할게요.", suffix: "레이아웃 안", brief: (d) => `전체 지시 「${d}」에 필요한 레이아웃 안. 섹션 구조, 카피 배치, 시각 위계. 이미지가 필요하면 생성 프롬프트를 요청 카드로.` },
+  dodam: { claim: () => "작업 폴더 실제 파일부터 열어 보고, 일러스트 파일로 바로 만들어 올리겠습니다.", suffix: "디자인 시안 (파일)", brief: (d) => `지시 「${d}」의 디자인 결과물을 실제 파일로 만든다. 경로·업체 폴더가 나오면 list_dir·view_file로 실제 파일을 먼저 보고, make_output_dir → (원본은 copy_file 사본) → run_illustrator로 ai·pdf·png 저장 → view_file로 다시 보며 검수·수정. body_md에 설계 근거, 면별 스펙, 만든 파일 경로, 자체 검수 결과.` },
   yeoul: { claim: () => "카피는 제가요. 톤앤매너 정리하고 후보 문안 뽑겠습니다. 네이밍이 섞이면 상표 검색 키워드도 붙일게요.", suffix: "카피 · 톤앤매너", brief: (d) => `전체 지시 「${d}」의 카피. 톤앤매너 3줄 + 헤드/서브 카피 후보. 네이밍이면 한/영 병기와 상표 검색 키워드 포함. 과장·최상급 금지.` },
   haram: { claim: () => "성과 쪽은 제가 봅니다. 채널·예산·소재 테스트 설계안으로 정리하겠습니다.", suffix: "퍼포먼스 설계", brief: (d) => `전체 지시 「${d}」의 퍼포먼스 마케팅 설계. 채널 조합, 예산 배분안, 소재 테스트 매트릭스, 핵심 지표. 숫자는 근거 표시.` },
   sia: { claim: () => "해외 시딩 후보 리스트와 아웃리치 초안은 제가 준비합니다. 발송은 승인 뒤에요.", suffix: "시딩 후보 · 아웃리치", brief: (d) => `전체 지시 「${d}」에 맞는 해외 인플루언서 후보 리스트(플랫폼·팔로워·참여율·적합 이유)와 아웃리치 메일 초안. 발송 금지, 초안만.` },
@@ -151,15 +151,34 @@ export function startDirective(w: WorldPort, u: User, body: string, opts: { sour
 }
 
 // blocked(한도·크레딧 보류)는 끝난 게 아니다 — 재개되면 그때 종합한다
-const TERMINAL = new Set(["review", "approved", "rejected"]);
+const TERMINAL = new Set(["review", "approved", "rejected", "part"]);
+/** 담당자 2명 이상인 진행 중 지시의 개별 작업인가 */
+export function isDirectivePart(taskId: number): boolean {
+  const rows = db().prepare("SELECT member_task_ids FROM directives WHERE status IN ('open','summarizing')").all() as { member_task_ids: string }[];
+  return rows.some((r) => { const ids = JSON.parse(r.member_task_ids) as number[]; return ids.length > 1 && ids.includes(taskId); });
+}
+/** 종합 산출물 끝에 담당자 원문 링크를 붙인다 */
+export function appendMemberLinks(dir: { member_task_ids: string }, artifactId: number) {
+  const d = db(); const ids = JSON.parse(dir.member_task_ids) as number[];
+  const links = ids.map((id) => d.prepare("SELECT x.id, x.title, a.name FROM artifacts x JOIN agents a ON a.id = x.agent_id WHERE x.task_id = ? ORDER BY x.id DESC LIMIT 1").get(id) as { id: number; title: string; name: string } | undefined).filter(Boolean) as { id: number; title: string; name: string }[];
+  if (!links.length) return;
+  const md = `\n\n---\n### 담당자 원문 (이 종합에 포함 — 승인 큐에는 따로 올라가지 않음)\n${links.map((l) => `- [${l.name} · ${l.title}](/artifacts/${l.id})`).join("\n")}`;
+  d.prepare("UPDATE artifacts SET body_md = body_md || ? WHERE id = ?").run(md, artifactId);
+}
+/** 종합을 승인하면 포함된 담당자 산출물도 승인 처리 */
+export function cascadeSummaryApproval(summaryTaskId: number, uid: number) {
+  const d = db(); const dir = d.prepare("SELECT member_task_ids FROM directives WHERE summary_task_id = ?").get(summaryTaskId) as { member_task_ids: string } | undefined; if (!dir) return;
+  for (const id of JSON.parse(dir.member_task_ids) as number[]) { d.prepare("UPDATE artifacts SET status='approved', approved_by=? WHERE task_id = ? AND status='part'").run(uid, id); d.prepare("UPDATE tasks SET status='approved', updated_at=datetime('now') WHERE id = ? AND status='part'").run(id); }
+}
 /** 작업 하나가 끝났을 때 — 소속 지시의 진척 확인 → 종합 작업 생성 또는 아카이브 확정 */
 export function onTaskFinished(w: WorldPort, taskId: number, artifactId?: number) {
   const d = db();
   const asSummary = d.prepare("SELECT * FROM directives WHERE summary_task_id = ? AND status = 'summarizing'").get(taskId) as DirectiveRow | undefined;
   if (asSummary) {
     d.prepare("UPDATE directives SET status='archived', summary_artifact_id=?, archived_at=datetime('now') WHERE id = ?").run(artifactId ?? null, asSummary.id);
+    if (artifactId) appendMemberLinks(asSummary, artifactId);
     const pm = d.prepare("SELECT * FROM agents WHERE slug = ?").get(PM_SLUG) as Agent | undefined;
-    if (pm) w.say("agent", pm.id, pm.name, `「${shortTitle(asSummary.body)}」 종합 정리 끝. 담당자별 산출물 묶어서 아카이브에 보관했습니다. (아카이브 #${asSummary.id})`);
+    if (pm) w.say("agent", pm.id, pm.name, `「${shortTitle(asSummary.body)}」 종합 정리 끝. 승인 큐에는 이 종합 하나만 올렸고, 담당자별 원문은 그 안에 링크로 묶었습니다. (아카이브 #${asSummary.id})`);
     return;
   }
   const open = d.prepare("SELECT * FROM directives WHERE status = 'open'").all() as DirectiveRow[];
