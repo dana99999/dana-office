@@ -3,7 +3,7 @@ import type { Agent, Look, PresenceState, User } from "../types";
 import { ENTRANCE, findPath, pick, WANDER, type Tile, TS } from "./map";
 import type { ActorSnap, WorldEvent, WorldSnapshot } from "./types";
 import { runQueuedTask } from "../agent/invoke";
-import { isBroadcast, looksLikeTask, onTaskFinished, startDirective } from "./directive";
+import { isBroadcast, looksLikeMentionTask, onTaskFinished, PM_SLUG, startDirective } from "./directive";
 
 interface Actor extends ActorSnap {
   path: Tile[]; stepT: number; wait: number; lastSeen: number; busy: boolean; manual: "in" | "out" | "";
@@ -157,14 +157,16 @@ export class World {
     if (isBroadcast(body)) { try { if (startDirective(this, u, body)) return; } catch (e) { console.error("directive start failed", e); } }
     const named = (body.match(/@([^\s@]+)/g) || []).map((t) => t.slice(1).replace(/[,.!?~:;)」』]+$/, ""));
     const hits = named.map((n) => [...this.actors.values()].find((x) => x.kind === "agent" && x.name === n)).filter((a): a is Actor => !!a);
-    // @담당자 + 업무 문장이면 그 담당자에게 바로 배정 (PM만 부르면 PM이 편성)
-    if (hits.length && looksLikeTask(body)) {
+    // @담당자 + 업무 문장이면 그 담당자에게 바로 배정. PM을 부르면 인사·맞장구가 아닌 이상 전부 접수해 PM이 편성
+    const pmIds = new Set((db().prepare("SELECT id FROM agents WHERE slug = ?").all(PM_SLUG) as { id: number }[]).map((r) => r.id));
+    const toPm = hits.some((a) => pmIds.has(a.id));
+    if (hits.length && looksLikeMentionTask(body, toPm)) {
       try { if (startDirective(this, u, body.replace(/@[^\s@]+/g, " ").replace(/\s+/g, " ").trim(), { only: hits.map((a) => a.id) })) return; } catch (e) { console.error("mention task failed", e); }
     }
     for (const a of hits) {
       if (!a.present) { a.manual = "in"; this.persist(a); a.wait = 0; setTimeout(() => this.say("agent", a.id, a.name, `${u.display_name}님, 부르셔서 출근합니다. 자리에 앉으면 시작할게요.`), 800); }
       else if (a.queue > 0) setTimeout(() => this.say("agent", a.id, a.name, `지금 배정된 작업을 처리 중입니다. 곧 승인 큐에 올라가요.`), 700);
-      else setTimeout(() => this.say("agent", a.id, a.name, `네, 대기 중이에요. 「@${a.name} ○○ 만들어줘」처럼 말씀하시면 바로 시작할게요.`), 700);
+      else setTimeout(() => this.say("agent", a.id, a.name, pmIds.has(a.id) ? `네, 듣고 있어요. 하실 일이나 막힌 상황을 그대로 말씀해 주시면 제가 담당자 편성해서 진행할게요.` : `네, 대기 중이에요. 필요한 걸 편하게 말씀해 주세요. 바로 시작할게요.`), 700);
     }
   }
   /** 조용히 출근시키기 (시스템 메시지 없음) — 전체 지시 흐름용 */
