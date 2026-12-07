@@ -41,6 +41,12 @@ export function resolvePath(p: string): string {
   }
   return cur;
 }
+/** 없는 경로일 때: 가장 가까운 상위 폴더의 실제 이름들을 보여줘 다음 시도에서 바로 맞추게 */
+function notFound(p: string): Error {
+  let dir = path.dirname(p); while (dir !== "/" && !fs.existsSync(dir)) dir = path.dirname(dir);
+  let names: string[] = []; try { names = fs.readdirSync(dir).filter((n) => !n.startsWith(".")).map(nfc).slice(0, 40); } catch { /* */ }
+  return new Error(`없는 경로: ${p}\n가장 가까운 폴더 ${dir} 안에 있는 것: ${names.join(" | ")}`);
+}
 function canRead(p: string) { return nfc(p).startsWith(HOME + "/") && !SECRET.test(p); }
 function canWrite(p: string, ctx: ToolCtx) {
   const n = nfc(path.resolve(p));
@@ -83,7 +89,7 @@ export async function runFsTool(name: string, input: Record<string, unknown>, ct
 
 function listDir(i: Record<string, unknown>) {
   const p = resolvePath(String(i.path)); if (!canRead(p)) throw new Error("읽을 수 없는 경로");
-  if (!fs.existsSync(p)) throw new Error(`없는 경로: ${p}`);
+  if (!fs.existsSync(p)) throw notFound(p);
   const depth = Math.min(3, Math.max(1, Number(i.depth) || 1)); const out: string[] = [`[폴더] ${p}`]; let n = 0;
   const walk = (dir: string, lv: number) => {
     let names: string[] = []; try { names = fs.readdirSync(dir).filter((x) => !x.startsWith(".")).sort(); } catch { return; }
@@ -99,13 +105,14 @@ function listDir(i: Record<string, unknown>) {
 }
 function readText(i: Record<string, unknown>) {
   const p = resolvePath(String(i.path)); if (!canRead(p)) throw new Error("읽을 수 없는 경로");
+  if (!fs.existsSync(p)) throw notFound(p);
   const buf = fs.readFileSync(p); const off = Math.max(0, Number(i.offset) || 0); const len = Math.min(120_000, Number(i.length) || 120_000);
   const t = buf.subarray(off, off + len).toString("utf8");
   return `${p} (${buf.length} bytes${buf.length > off + len ? `, ${off}~${off + len}만 표시 — offset으로 이어 읽기` : ""})\n\n${t}`;
 }
 async function viewFile(i: Record<string, unknown>): Promise<Block[]> {
   const p = resolvePath(String(i.path)); if (!canRead(p)) throw new Error("읽을 수 없는 경로");
-  if (!fs.existsSync(p)) throw new Error(`없는 파일: ${p}`);
+  if (!fs.existsSync(p)) throw notFound(p);
   const size = Math.min(1800, Math.max(400, Number(i.size) || 1400)); const ext = path.extname(p).toLowerCase();
   fs.mkdirSync(PREVIEW_DIR, { recursive: true });
   const out = path.join(PREVIEW_DIR, `v_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.png`);
