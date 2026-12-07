@@ -219,3 +219,5 @@ td.num .sub{font-family:var(--font-sans),system-ui,sans-serif} td.num .sub .chip
 
 /* 승인 큐 미리보기 — 접힌 상태는 높이 제한 + 아래 페이드 */
 .md.preview{position:relative;max-height:220px;overflow:hidden;margin:8px 0;font-size:13px}.md.preview:not(.open)::after{content:"";position:absolute;left:0;right:0;bottom:0;height:56px;background:linear-gradient(transparent,var(--surface))}.md.preview.open{max-height:none}
+
+.shots{display:flex;gap:8px;overflow-x:auto;margin:10px 0 4px;padding-bottom:4px}.shots a{flex:0 0 auto}.shots img{height:240px;width:auto;display:block;border-radius:10px;border:1px solid var(--line);background:#f4f1ea}

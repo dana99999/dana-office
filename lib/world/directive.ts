@@ -7,6 +7,7 @@ import { db } from "../db";
 import type { Agent, Artifact, Project, Task, User } from "../types";
 import { callName } from "../types";
 import { findContext, type FoundContext } from "./context";
+import { findClientFolder } from "../agent/fs-tools";
 
 export interface DirectiveRow { id: number; source: string; client: string; body: string; requester_id: number | null; requester_name: string; project_id: number; member_task_ids: string; summary_task_id: number | null; summary_artifact_id: number | null; status: "open" | "summarizing" | "archived"; created_at: string; archived_at: string | null; }
 export interface WorldPort { say(kind: "agent" | "human" | "system", id: number, name: string, body: string): void; summon(agentId: number): void; notifyTasksChanged(): void; }
@@ -125,7 +126,9 @@ export function startDirective(w: WorldPort, u: User, body: string, opts: { sour
   const clean = stripBroadcast(body); const short = shortTitle(body);
   const ins = d.prepare("INSERT INTO tasks (project_id, title, brief, requester_id, assignee_agent_id, priority) VALUES (?,?,?,?,?,2)");
   const taskIds: number[] = [];
-  const ctx = (opts.context ? `\n\n[지시자가 함께 넘긴 맥락]\n${opts.context}` : "") + (found ? `\n\n[맥락 — PM이 찾아 붙인 이 건의 이력·피드백 (${found.title})]\n${found.text}` : "");
+  const clientFolder = findClientFolder([body, found?.client || "", found?.title || "", opts.client || ""]);
+  const folderLine = clientFolder ? `\n\n[업체 폴더] ${clientFolder} — 작업 파일은 '@업체 자료/${clientFolder}'에서 찾고, 시안·파일 결과물은 make_output_dir로 이 업체의 03.작업물 아래 오피스 폴더에 저장한다(따로 경로를 안 줘도 자동). 시안을 만들었으면 앞면·전개도 등 확인용 PNG도 함께 저장해 승인 큐에서 보이게 한다.` : "";
+  const ctx = folderLine + (opts.context ? `\n\n[지시자가 함께 넘긴 맥락]\n${opts.context}` : "") + (found ? `\n\n[맥락 — PM이 찾아 붙인 이 건의 이력·피드백 (${found.title})]\n${found.text}` : "");
   const generic = (a: Agent) => `대표 원문: 「${clean}」\n\n이 지시에서 ${a.role_title} 몫을 맡는다. 원문이 실제로 원하는 것을 먼저 한 줄로 정리하고, [맥락]이 있으면 지금까지의 진행·피드백을 근거로 바로 쓸 수 있는 결과물을 만들 것.`;
   for (const a of team) {
     const rr = rescue ? RESCUE[a.slug] : undefined; const r = ROLE[a.slug];

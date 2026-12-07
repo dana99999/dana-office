@@ -22,6 +22,10 @@ export function ApprovalsClient({ items, images, me, genspark }: { items: Artifa
         {items.map((a) => (
           <div className="card" key={a.id}>
             <div className="row" style={{ justifyContent: "space-between" }}><div><b>{a.title}</b><div className="muted">{a.agent_name} · {a.project_name} · {a.task_title} · {a.created_at.slice(0, 16)}</div></div><Link className="btn sm" href={`/artifacts/${a.id}`}>전체 보기</Link></div>
+            {/* 시안 이미지는 접힌 본문에 가려지지 않게 카드 위에 썸네일로 */}
+            {(() => { const shots = [...a.body_md.matchAll(/!\[(.*?)\]\((\/api\/files\/[^)\s]+)\)/g)]; return shots.length > 0 && (
+              <div className="shots">{shots.map((m) => <a key={m[2]} href={m[2]} target="_blank" rel="noreferrer" title={m[1]}><img src={m[2]} alt={m[1]} loading="lazy" /></a>)}</div>
+            ); })()}
             {/* 원문 마크다운 대신 렌더링해 바로 읽히게 — 길면 접어 두고 펼치기 */}
             <div className={`md preview ${open[a.id] ? "open" : ""}`} dangerouslySetInnerHTML={{ __html: mdToHtml(a.body_md) }} />
             {a.body_md.length > 500 && <button className="btn sm ghost" style={{ marginBottom: 4 }} onClick={() => setOpen({ ...open, [a.id]: !open[a.id] })}>{open[a.id] ? "접기" : "펼쳐서 읽기"}</button>}

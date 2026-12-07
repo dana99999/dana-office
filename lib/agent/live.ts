@@ -1,9 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Agent, Project, Task } from "../types";
-import { db } from "../db";
+import { db, dataDir } from "../db";
 import { OUTPUT_SCHEMA, type AgentOutput } from "./schema";
 import { toolById } from "./tools";
-import { CLIENT_ROOT, FS_TOOL_DEFS, FS_TOOL_GROUPS, runFsTool, type ToolCtx } from "./fs-tools";
+import { CLIENT_ROOT, FS_TOOL_DEFS, FS_TOOL_GROUPS, previewMarkdown, runFsTool, type ToolCtx } from "./fs-tools";
+import path from "node:path";
+
 
 /** 이미지가 많이 쌓이면 한 번에 정리한다(최근 keep장만 남김). 매 턴 조금씩 지우면 앞부분이 바뀌어 캐시가 깨지므로 묶어서 */
 function pruneImages(msgs: Anthropic.Messages.MessageParam[], limit: number, keep: number) {
@@ -60,7 +62,7 @@ export async function liveRun(agent: Agent, task: Task, project: Project, tools:
   const isHaiku = /haiku-4/.test(model);
   const useSearch = tools.includes("search_web") && !isHaiku;
   const fsNames = [...new Set(tools.flatMap((t) => FS_TOOL_GROUPS[t] || []))];
-  const ctx: ToolCtx = { taskId: task.id, agentName: agent.name, outDirs: new Set(), files: [] };
+  const ctx: ToolCtx = { taskId: task.id, agentName: agent.name, outDirs: new Set(), files: [], defaultClient: task.brief.match(/\[업체 폴더\] ([^\n]+?) —/)?.[1] };
   const apiTools = [
     ...(useSearch ? [{ type: "web_search_20260209" as const, name: "web_search" as const, max_uses: 5 }] : []),
     ...fsNames.map((n) => FS_TOOL_DEFS[n]),
@@ -101,6 +103,8 @@ export async function liveRun(agent: Agent, task: Task, project: Project, tools:
   let out: AgentOutput;
   try { out = JSON.parse(text) as AgentOutput; } catch { throw Object.assign(new Error(`모델 출력이 JSON이 아닙니다 (stop: ${res.stop_reason})`), { usage }); }
   if (!out.title || !out.body_md) throw new Error("모델 출력에 제목/본문이 없습니다");
+  const pv = ctx.files.length ? await previewMarkdown(ctx.files, task.id, path.join(dataDir(), "uploads")) : "";
+  if (pv) out.body_md = `${pv}\n${out.body_md}`;
   if (ctx.files.length && !ctx.files.every((f) => out.body_md.includes(f))) out.body_md += `\n\n---\n**만든 파일**\n${ctx.files.map((f) => `- \`${f}\``).join("\n")}`;
   return { out, usage };
 }

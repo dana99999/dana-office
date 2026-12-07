@@ -19,7 +19,7 @@ const WORK_ROOT = path.join(HOME, "dana-office/data/work");
 const SECRET = /(\/\.ssh\/|\/\.aws\/|\/\.gnupg\/|\/\.config\/|\/Keychains\/|\.env(\.|$)|password|credential|secret|token|recovery-key|\/\.claude\/settings|cookies)/i;
 const PREVIEW_DIR = path.join(os.tmpdir(), "dana-office-preview");
 
-export interface ToolCtx { taskId: number; agentName: string; outDirs: Set<string>; files: string[]; }
+export interface ToolCtx { taskId: number; agentName: string; outDirs: Set<string>; files: string[]; defaultClient?: string; }
 type Block = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: "image/png" | "image/jpeg"; data: string } };
 
 const nfc = (s: string) => s.normalize("NFC");
@@ -46,6 +46,16 @@ function notFound(p: string): Error {
   let dir = path.dirname(p); while (dir !== "/" && !fs.existsSync(dir)) dir = path.dirname(dir);
   let names: string[] = []; try { names = fs.readdirSync(dir).filter((n) => !n.startsWith(".")).map(nfc).slice(0, 40); } catch { /* */ }
   return new Error(`없는 경로: ${p}\n가장 가까운 폴더 ${dir} 안에 있는 것: ${names.join(" | ")}`);
+}
+/** iCloud에서 내려받지 않은(공간 확보로 비워진) 파일이면 받아질 때까지 기다린다 */
+async function ensureLocal(p: string) {
+  if (!p.includes("/Mobile Documents/")) return;
+  const readable = () => { try { const fd = fs.openSync(p, "r"); const b = Buffer.alloc(16); fs.readSync(fd, b, 0, 16, 0); fs.closeSync(fd); return true; } catch { return false; } };
+  const st = (() => { try { return fs.statSync(p); } catch { return null; } })();
+  if (st && st.isFile() && (st as fs.Stats & { blocks: number }).blocks > 0 && readable()) return;
+  await run("/usr/bin/brctl", ["download", p], { timeout: 30_000 }).catch(() => {});
+  for (let i = 0; i < 90; i++) { const s2 = (() => { try { return fs.statSync(p); } catch { return null; } })(); if (s2 && (s2 as fs.Stats & { blocks: number }).blocks > 0 && readable()) return; await new Promise((r) => setTimeout(r, 1000)); }
+  throw new Error(`iCloud에서 파일을 내려받지 못함(90초): ${p}`);
 }
 function canRead(p: string) { return nfc(p).startsWith(HOME + "/") && !SECRET.test(p); }
 function canWrite(p: string, ctx: ToolCtx) {
@@ -76,11 +86,11 @@ export async function runFsTool(name: string, input: Record<string, unknown>, ct
   try {
     switch (name) {
       case "list_dir": return [{ type: "text", text: listDir(input) }];
-      case "read_text": return [{ type: "text", text: readText(input) }];
+      case "read_text": await ensureLocal(resolvePath(String(input.path))); return [{ type: "text", text: readText(input) }];
       case "view_file": return await viewFile(input);
       case "make_output_dir": return [{ type: "text", text: makeOutDir(input, ctx) }];
       case "write_text": return [{ type: "text", text: writeText(input, ctx) }];
-      case "copy_file": return [{ type: "text", text: copyFile(input, ctx) }];
+      case "copy_file": return [{ type: "text", text: await copyFile(input, ctx) }];
       case "run_illustrator": return [{ type: "text", text: await runIllustrator(input, ctx) }];
     }
     return [{ type: "text", text: `알 수 없는 도구 ${name}` }];
@@ -113,6 +123,7 @@ function readText(i: Record<string, unknown>) {
 async function viewFile(i: Record<string, unknown>): Promise<Block[]> {
   const p = resolvePath(String(i.path)); if (!canRead(p)) throw new Error("읽을 수 없는 경로");
   if (!fs.existsSync(p)) throw notFound(p);
+  await ensureLocal(p);
   const size = Math.min(1800, Math.max(400, Number(i.size) || 1400)); const ext = path.extname(p).toLowerCase();
   fs.mkdirSync(PREVIEW_DIR, { recursive: true });
   const out = path.join(PREVIEW_DIR, `v_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.png`);
@@ -133,8 +144,9 @@ function makeOutDir(i: Record<string, unknown>, ctx: ToolCtx) {
   const label = String(i.label || "").replace(/[\/:*?"<>|]/g, "").trim().slice(0, 30);
   const name = `오피스_${stamp()}_${ctx.agentName}_${ctx.taskId}${label ? "_" + label : ""}`;
   let dir: string;
-  if (i.client_folder) {
-    const cf = resolvePath(String(i.client_folder));
+  const clientFolder = i.client_folder || ctx.defaultClient;
+  if (clientFolder) {
+    const cf = resolvePath(String(clientFolder));
     if (!nfc(cf).startsWith(nfc(CLIENT_ROOT) + "/") || !fs.existsSync(cf)) throw new Error(`업체 폴더를 못 찾음: ${cf} (list_dir '@업체 자료'로 이름 확인)`);
     const top = path.join(CLIENT_ROOT, path.relative(CLIENT_ROOT, cf).split(path.sep)[0]);
     let work = path.join(top, "03.작업물");
@@ -150,10 +162,11 @@ function writeText(i: Record<string, unknown>, ctx: ToolCtx) {
   fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, String(i.content ?? "")); if (!ctx.files.includes(p)) ctx.files.push(p);
   return `저장: ${p}`;
 }
-function copyFile(i: Record<string, unknown>, ctx: ToolCtx) {
+async function copyFile(i: Record<string, unknown>, ctx: ToolCtx) {
   const from = resolvePath(String(i.from)); const to = resolvePath(String(i.to));
   if (!canRead(from)) throw new Error("읽을 수 없는 원본"); if (!canWrite(to, ctx)) throw new Error("산출 폴더 안으로만 복사 가능");
   if (fs.existsSync(to)) throw new Error("이미 있는 파일");
+  await ensureLocal(from);
   fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); ctx.files.push(to);
   return `복사: ${from} → ${to}`;
 }
@@ -188,4 +201,37 @@ async function runIllustrator(i: Record<string, unknown>, ctx: ToolCtx): Promise
   const made = fs.readdirSync(outDir).filter((n) => !before.has(n) && !n.startsWith("_run_")).map((n) => path.join(outDir, n));
   for (const f of made) if (!ctx.files.includes(f)) ctx.files.push(f);
   return `${res || "(반환값 없음)"}\n새로 생긴 파일: ${made.length ? made.map((f) => path.basename(f)).join(", ") : "없음"}`;
+}
+
+/** 지시 문장·맥락으로 업체 폴더(@업체 자료/NN.이름)를 찾는다 */
+export function findClientFolder(texts: string[]): string {
+  let dirs: string[] = []; try { dirs = fs.readdirSync(CLIENT_ROOT).filter((n) => !n.startsWith(".")).map(nfc); } catch { return ""; }
+  const hay = nfc(texts.filter(Boolean).join(" "));
+  // 1) 폴더 이름이 그대로 언급됨  2) 폴더 이름의 고유어(번호 뒤 첫 덩어리)가 언급됨
+  const direct = dirs.find((d) => hay.includes(d)); if (direct) return direct;
+  let best = "", bestLen = 0;
+  for (const d of dirs) {
+    const core = d.replace(/^\d+[._\s-]*/, ""); const parts = core.split(/[_\s]+/).filter((x) => x.length >= 2);
+    for (const p of parts) if (hay.includes(p) && p.length > bestLen) { best = d; bestLen = p.length; }
+  }
+  return bestLen >= 2 ? best : "";
+}
+
+/** 만든 파일 중 시안 이미지를 승인 큐에서 보이게 uploads로 미리보기 복사 → 마크다운 이미지 줄 */
+export async function previewMarkdown(files: string[], taskId: number, uploadsDir: string): Promise<string> {
+  const imgs = files.filter((f) => /\.(png|jpe?g)$/i.test(f) && fs.existsSync(f));
+  const named = imgs.filter((f) => !path.basename(f).startsWith("_"));
+  let pick = [...named, ...imgs.filter((f) => !named.includes(f))].slice(0, 6);
+  if (!pick.length) { const doc = files.find((f) => /\.(pdf|ai)$/i.test(f) && fs.existsSync(f)); if (doc) pick = [doc]; }
+  if (!pick.length) return "";
+  fs.mkdirSync(uploadsDir, { recursive: true }); const lines: string[] = [];
+  for (const [i, f] of pick.entries()) {
+    const name = `t${taskId}-${i}-${Math.random().toString(36).slice(2, 8)}.png`; const out = path.join(uploadsDir, name);
+    try {
+      if (/\.(pdf|ai)$/i.test(f)) await run("/opt/homebrew/bin/pdftoppm", ["-png", "-f", "1", "-l", "1", "-scale-to", "1600", "-singlefile", f, out.replace(/\.png$/, "")], { timeout: 60_000 });
+      else await run("/opt/homebrew/bin/magick", [f, "-colorspace", "sRGB", "-resize", "1600x1600>", out], { timeout: 60_000 });
+      if (fs.existsSync(out)) lines.push(`![${nfc(path.basename(f))}](/api/files/${name})`);
+    } catch { /* 미리보기 실패는 건너뜀 */ }
+  }
+  return lines.length ? `## 시안 미리보기\n${lines.join("\n")}\n` : "";
 }
