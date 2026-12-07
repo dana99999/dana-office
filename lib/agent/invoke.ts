@@ -26,7 +26,7 @@ export function isLiveMode(): boolean {
   const f = db().prepare("SELECT enabled FROM features WHERE key='live_llm'").get() as { enabled: number } | undefined;
   return !!process.env.ANTHROPIC_API_KEY && !!f?.enabled;
 }
-export interface RunResult { ok: boolean; reason?: string; message?: string; title?: string; artifactId?: number; mode: "mock" | "live"; cost: number; }
+export interface RunResult { part?: boolean; nextNote?: string; ok: boolean; reason?: string; message?: string; title?: string; artifactId?: number; mode: "mock" | "live"; cost: number; }
 
 export async function runQueuedTask(agentId: number, taskId: number, ctx: { presenceState: PresenceState | "online" }): Promise<RunResult> {
   const d = db();
@@ -69,7 +69,7 @@ export async function runQueuedTask(agentId: number, taskId: number, ctx: { pres
   d.prepare(`UPDATE tasks SET status='${part ? "part" : "review"}', updated_at=datetime('now') WHERE id = ?`).run(taskId);
   d.prepare("INSERT INTO office_events (actor_kind, actor_id, type, payload_json) VALUES ('agent',?,?,?)").run(agentId, "task_done", JSON.stringify({ taskId, artifactId, cost }));
   if (live) checkAlerts();
-  return { ok: true, message: out.message, title: out.title, artifactId, mode: live ? "live" : "mock", cost };
+  return { ok: true, part, message: out.message, title: out.title, artifactId, mode: live ? "live" : "mock", cost };
 }
 
 function checkAlerts() {

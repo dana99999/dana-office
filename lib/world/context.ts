@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { db } from "../db";
 
 export interface FoundContext { key: string; title: string; client: string; text: string; sources: string[]; }
@@ -26,16 +27,23 @@ function loadMems(): Mem[] {
   } catch { /* 색인 없음 */ }
   let files: string[] = [];
   try { files = fs.readdirSync(MEM_DIR).filter((f) => f.endsWith(".md") && f !== "MEMORY.md"); } catch { return []; }
+  let evicted = 0;
   for (const f of files) {
     try {
-      const raw = fs.readFileSync(path.join(MEM_DIR, f), "utf8").normalize("NFC");
+      const fp = path.join(MEM_DIR, f);
+      // iCloud에서 비워진 파일(blocks 0)을 읽으면 내려받을 때까지 서버가 멈춘다 → 건너뛰고 백그라운드로 내려받기
+      const st = fs.statSync(fp) as fs.Stats & { blocks: number };
+      if (st.size > 0 && st.blocks === 0) { evicted++; try { spawn("/usr/bin/brctl", ["download", fp], { detached: true, stdio: "ignore" }).unref(); } catch { /* */ } continue; }
+      const raw = fs.readFileSync(fp, "utf8").normalize("NFC");
       const fm = raw.match(/^---\n([\s\S]*?)\n---\n?/);
       const head = fm ? fm[1] : "";
       const get = (k: string) => (head.match(new RegExp(`^\\s*${k}:\\s*(.*)$`, "m"))?.[1] || "").replace(/^["']|["']$/g, "").trim();
       mems.push({ file: f, name: get("name") || f.replace(/\.md$/, ""), type: get("type"), description: get("description"), title: titles.get(f) || get("name"), body: fm ? raw.slice(fm[0].length) : raw });
     } catch { /* skip */ }
   }
+  if (evicted) console.warn(`[context] iCloud 미다운로드 메모리 ${evicted}개 — 내려받는 중, 다음 조회부터 반영`);
   cache = { at: Date.now(), mems };
+  if (evicted) cache.at = Date.now() - 50_000; // 10초 뒤 다시 읽기
   return mems;
 }
 

@@ -4,7 +4,7 @@ import { callName } from "../types";
 import { ENTRANCE, findPath, pick, WANDER, type Tile, TS } from "./map";
 import type { ActorSnap, WorldEvent, WorldSnapshot } from "./types";
 import { runQueuedTask } from "../agent/invoke";
-import { isBroadcast, looksLikeMentionTask, onTaskFinished, PM_SLUG, startDirective } from "./directive";
+import { isBroadcast, isStatusQuestion, looksLikeMentionTask, onTaskFinished, PM_SLUG, startDirective, statusReply } from "./directive";
 
 interface Actor extends ActorSnap {
   path: Tile[]; stepT: number; wait: number; lastSeen: number; busy: boolean; manual: "in" | "out" | "";
@@ -124,7 +124,7 @@ export class World {
     a.busy = true; a.mode = "busy"; this.dirty = true;
     try {
       const r = await runQueuedTask(a.id, taskId, { presenceState: a.state });
-      if (r.ok) { this.say("agent", a.id, a.name, r.message || "산출물을 승인 큐에 올렸습니다.", "office"); this.emit({ type: "task", data: { taskId, status: "review", agentId: a.id, title: r.title || "" } }); try { onTaskFinished(this, taskId, r.artifactId); } catch (e) { console.error("directive follow-up failed", e); } }
+      if (r.ok) { this.say("agent", a.id, a.name, r.part ? `「${r.title || "작업"}」 끝냈습니다. ${r.nextNote || "다음 단계로 넘기고, 최종은 PM 종합으로 승인 큐에 올라갑니다."}` : (r.message || "산출물을 승인 큐에 올렸습니다."), "office"); this.emit({ type: "task", data: { taskId, status: "review", agentId: a.id, title: r.title || "" } }); try { onTaskFinished(this, taskId, r.artifactId); } catch (e) { console.error("directive follow-up failed", e); } }
       else this.emit({ type: "alert", data: { level: "warn", body: `${a.name}: ${r.reason}` } });
     } catch (e) { this.emit({ type: "alert", data: { level: "critical", body: `${a.name} 실행 오류: ${(e as Error).message}` } }); }
     a.busy = false; a.mode = "work"; this.refreshQueues(); this.dirty = true;
@@ -161,6 +161,11 @@ export class World {
     // @담당자 + 업무 문장이면 그 담당자에게 바로 배정. PM을 부르면 인사·맞장구가 아닌 이상 전부 접수해 PM이 편성
     const pmIds = new Set((db().prepare("SELECT id FROM agents WHERE slug = ?").all(PM_SLUG) as { id: number }[]).map((r) => r.id));
     const toPm = hits.some((a) => pmIds.has(a.id));
+    // 진행 상황을 묻거나 따지는 말이면 일을 새로 만들지 말고 실제 상태로 답한다
+    if (hits.length && isStatusQuestion(body)) {
+      for (const a of hits) setTimeout(() => this.say("agent", a.id, a.name, `${callName(u)}, ${statusReply(pmIds.has(a.id) ? null : a.id)}`), 700);
+      return;
+    }
     if (hits.length && looksLikeMentionTask(body, toPm)) {
       try { if (startDirective(this, u, body.replace(/@[^\s@]+/g, " ").replace(/\s+/g, " ").trim(), { only: hits.map((a) => a.id) })) return; } catch (e) { console.error("mention task failed", e); }
     }

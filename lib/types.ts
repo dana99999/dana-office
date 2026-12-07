@@ -16,7 +16,7 @@ export interface Look {
   earrings?: boolean;
 }
 export type PresenceState = "away" | "arriving" | "work" | "idle" | "leaving";
-export type TaskStatus = "queued" | "doing" | "review" | "approved" | "rejected" | "blocked" | "part";
+export type TaskStatus = "queued" | "doing" | "review" | "approved" | "rejected" | "blocked" | "part" | "wait";
 export type ArtifactKind = "concept" | "copy" | "layout" | "list" | "report" | "brief" | "proposal" | "image_brief" | "other";
 
 export interface User { id: number; username: string; role: Role; display_name: string; sprite_json: string | null; invite_code: string | null; onboarded: number; seat_x: number; seat_y: number; created_at: string; }
